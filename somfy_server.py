@@ -77,9 +77,11 @@ def extract_text(html):
         # Regex fallback: extract hints before stripping tags
         img_hints = re.findall(r'<img[^>]+alt=["\']([^"\']{3,})["\']', html, re.IGNORECASE)
         meta_hints = re.findall(
-            r'<meta[^>]+(?:name|property)=["\'](?:keywords|description|og:description)["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+(?:name|property)=["\'](?:keywords|description|og:description)["\'][^>]+content=["\']([^"\']+)["\']|'
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:name|property)=["\'](?:keywords|description|og:description)["\']',
             html, re.IGNORECASE
         )
+        meta_hints = [m[0] or m[1] for m in meta_hints if m[0] or m[1]]
         text = re.sub(r'<script[\s\S]*?</script>', '', html, flags=re.IGNORECASE)
         text = re.sub(r'<style[\s\S]*?</style>', '', text, flags=re.IGNORECASE)
         text = re.sub(r'<[^>]+>', ' ', text)
