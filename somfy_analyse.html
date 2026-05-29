@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Somfy Kundenpotenzial-Analyse</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f5f4f0;
+    --surface: #ffffff;
+    --surface2: #f0efe9;
+    --border: rgba(0,0,0,0.1);
+    --border2: rgba(0,0,0,0.18);
+    --text: #1a1a18;
+    --text2: #5f5e5a;
+    --text3: #888780;
+    --green-bg: #EAF3DE; --green-text: #27500A;
+    --amber-bg: #FAEEDA; --amber-text: #633806;
+    --red-bg: #FCEBEB; --red-text: #791F1F;
+    --blue-bg: #E6F1FB; --blue-text: #185FA5;
+    --radius: 10px; --radius-sm: 6px;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding: 2rem 1rem; }
+  .container { max-width: 820px; margin: 0 auto; }
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 22px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .header p { font-size: 14px; color: var(--text2); margin-top: 5px; }
+  .logo { width: 32px; height: 32px; background: #1a1a18; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .logo svg { fill: white; }
+
+  .card { background: var(--surface); border-radius: var(--radius); border: 0.5px solid var(--border); padding: 1.25rem 1.5rem; margin-bottom: 1rem; }
+  .card h3 { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; }
+
+  .api-row { display: flex; gap: 8px; align-items: center; }
+  .api-row input { flex: 1; height: 40px; border: 0.5px solid var(--border2); border-radius: var(--radius-sm); padding: 0 12px; font-size: 14px; background: var(--surface); color: var(--text); font-family: monospace; }
+  .api-row input:focus { outline: 2px solid #1a1a18; outline-offset: 1px; }
+  .btn-icon { height: 40px; width: 40px; border: 0.5px solid var(--border2); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 16px; }
+  .btn-icon:hover { background: var(--surface2); }
+  .api-hint { font-size: 12px; color: var(--text3); margin-top: 6px; }
+  .api-hint a { color: var(--blue-text); text-decoration: none; }
+  .api-hint a:hover { text-decoration: underline; }
+
+  .drop-zone { border: 2px dashed var(--border2); border-radius: var(--radius); padding: 2.5rem 2rem; text-align: center; cursor: pointer; transition: all 0.15s; }
+  .drop-zone:hover, .drop-zone.drag { background: var(--blue-bg); border-color: #378ADD; }
+  .drop-zone .icon { font-size: 36px; margin-bottom: 10px; }
+  .drop-zone p { font-size: 15px; color: var(--text2); }
+  .drop-zone small { font-size: 12px; color: var(--text3); display: block; margin-top: 4px; }
+  #fileInput { display: none; }
+
+  .col-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field label { font-size: 13px; color: var(--text2); display: block; margin-bottom: 4px; }
+  select { width: 100%; height: 38px; border: 0.5px solid var(--border2); border-radius: var(--radius-sm); padding: 0 10px; font-size: 13px; background: var(--surface); color: var(--text); cursor: pointer; }
+  select:focus { outline: 2px solid #1a1a18; }
+
+  .file-info { font-size: 13px; color: var(--text2); background: var(--surface2); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+
+  .btn-primary { background: #1a1a18; color: white; border: none; border-radius: var(--radius-sm); padding: 11px 24px; font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: opacity 0.15s; }
+  .btn-primary:hover { opacity: 0.85; }
+  .btn-primary:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn-secondary { background: var(--surface); color: var(--text); border: 0.5px solid var(--border2); border-radius: var(--radius-sm); padding: 9px 16px; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-secondary:hover { background: var(--surface2); }
+
+  .progress-wrap { margin-bottom: 1rem; }
+  .progress-meta { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); margin-bottom: 5px; }
+  .progress-bar { background: var(--surface2); border-radius: 99px; height: 7px; }
+  .progress-fill { background: #1a1a18; height: 7px; border-radius: 99px; transition: width 0.35s; }
+
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 1rem; }
+  .stat { background: var(--surface2); border-radius: var(--radius-sm); padding: 10px 12px; }
+  .stat .lbl { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 3px; }
+  .stat .val { font-size: 22px; font-weight: 600; }
+
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filter-pill { padding: 5px 14px; border-radius: 99px; font-size: 12px; border: 0.5px solid var(--border2); background: var(--surface); cursor: pointer; color: var(--text2); transition: all 0.1s; }
+  .filter-pill.active { background: #1a1a18; color: white; border-color: transparent; }
+
+  .result-card { border: 0.5px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem; margin-bottom: 8px; background: var(--surface); }
+  .result-card.processing { opacity: 0.6; }
+  .result-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+  .result-name { font-size: 15px; font-weight: 600; }
+  .result-url { font-size: 12px; color: var(--text3); margin-top: 2px; }
+  .badge { display: inline-block; padding: 4px 13px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .badge-hoch { background: var(--green-bg); color: var(--green-text); }
+  .badge-mittel { background: var(--amber-bg); color: var(--amber-text); }
+  .badge-gering { background: var(--red-bg); color: var(--red-text); }
+  .badge-loading { background: var(--surface2); color: var(--text3); }
+
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin-bottom: 10px; }
+  .detail-row { font-size: 13px; color: var(--text2); display: flex; gap: 5px; }
+  .detail-row .dkey { min-width: 90px; flex-shrink: 0; }
+  .detail-row .dval { color: var(--text); font-weight: 500; }
+  .somfy-tag { display: inline-block; background: var(--green-bg); color: var(--green-text); font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; margin-left: 4px; }
+
+  .result-summary { border-top: 0.5px solid var(--border); padding-top: 10px; font-size: 13px; color: var(--text2); line-height: 1.6; }
+  .result-summary strong { color: var(--text); }
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--border2); border-top-color: #1a1a18; border-radius: 50%; animation: spin 0.65s linear infinite; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .error-note { background: var(--red-bg); color: var(--red-text); border-radius: var(--radius-sm); padding: 8px 12px; font-size: 13px; margin-top: 8px; }
+  .section-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .section-title h2 { font-size: 16px; font-weight: 600; }
+  .empty { text-align: center; padding: 3rem; color: var(--text3); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <h1>
+      <div class="logo"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 2L3 7v11h5v-5h4v5h5V7z"/></svg></div>
+      Somfy Kundenpotenzial-Analyse
+    </h1>
+    <p>CSV oder Excel aus Salesforce hochladen → KI analysiert Websites → Potenzial-Bewertung exportieren</p>
+  </div>
+
+  <!-- API Key -->
+  <div class="card" id="apiCard">
+    <h3>🔑 Anthropic API-Key</h3>
+    <div class="api-row">
+      <input type="password" id="apiKey" placeholder="sk-ant-api03-..." autocomplete="off" />
+      <button class="btn-icon" onclick="toggleKey()" title="Anzeigen/verbergen">👁</button>
+    </div>
+    <p class="api-hint">
+      Noch kein Key? Kostenlos unter <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> erstellen.
+      Der Key wird nur lokal in deinem Browser gespeichert und nirgends übertragen.
+    </p>
+  </div>
+
+  <!-- Upload -->
+  <div class="card" id="uploadCard">
+    <h3>📂 Kundendaten hochladen</h3>
+    <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+      <div class="icon">📊</div>
+      <p>CSV oder Excel-Datei hier ablegen</p>
+      <small>Unterstützt: .csv, .xlsx, .xls · Salesforce-Export direkt verwendbar</small>
+    </div>
+    <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" />
+  </div>
+
+  <!-- Config -->
+  <div class="card" id="configCard" style="display:none;">
+    <h3>⚙️ Spaltenzuordnung</h3>
+    <div id="fileInfoBar" class="file-info"></div>
+    <div class="col-grid">
+      <div class="field"><label>Kundenname *</label><select id="colName"></select></div>
+      <div class="field"><label>Website *</label><select id="colWebsite"></select></div>
+      <div class="field"><label>Adresse / PLZ</label><select id="colAddress"></select></div>
+      <div class="field"><label>Kundennummer</label><select id="colId"></select></div>
+    </div>
+    <div style="margin-top:14px; display:flex; gap:8px; align-items:center;">
+      <button class="btn-primary" id="startBtn" onclick="startAnalysis()">✨ Analyse starten</button>
+      <button class="btn-secondary" onclick="resetAll()">↺ Neue Datei</button>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div id="progressSection" style="display:none;">
+    <div class="card">
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span id="progressLabel">Initialisiere...</span>
+          <span id="progressCount">0 / 0</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+      </div>
+      <button class="btn-secondary" onclick="stopAnalysis()" id="stopBtn">⏹ Abbrechen</button>
+    </div>
+    <div id="liveResults"></div>
+  </div>
+
+  <!-- Results -->
+  <div id="resultsSection" style="display:none;">
+    <div class="card">
+      <div class="section-title">
+        <h2>📋 Ergebnisse</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" onclick="exportCSV()">⬇ CSV exportieren</button>
+          <button class="btn-secondary" onclick="resetAll()">↺ Neue Analyse</button>
+        </div>
+      </div>
+      <div class="stats-grid" id="statsGrid"></div>
+      <div class="filters" id="filterRow">
+        <button class="filter-pill active" onclick="setFilter('all',this)">Alle</button>
+        <button class="filter-pill" onclick="setFilter('Hoch',this)">🟢 Hohes Potenzial</button>
+        <button class="filter-pill" onclick="setFilter('Mittel',this)">🟡 Mittleres Potenzial</button>
+        <button class="filter-pill" onclick="setFilter('Gering',this)">🔴 Geringes Potenzial</button>
+      </div>
+    </div>
+    <div id="resultsList"></div>
+  </div>
+
+</div>
+
+<script>
+let parsedData = [], allResults = [], currentFilter = 'all', stopped = false;
+
+// API Key
+const stored = localStorage.getItem('somfy_apikey');
+if (stored) document.getElementById('apiKey').value = stored;
+document.getElementById('apiKey').addEventListener('input', e => localStorage.setItem('somfy_apikey', e.target.value.trim()));
+function toggleKey() {
+  const inp = document.getElementById('apiKey');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+// Drag & Drop
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag'); handleFile(e.dataTransfer.files[0]); });
+document.getElementById('fileInput').addEventListener('change', e => handleFile(e.target.files[0]));
+
+function handleFile(file) {
+  if (!file) return;
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (ext === 'csv') {
+    Papa.parse(file, { header: true, skipEmptyLines: true, complete: r => setupConfig(r.meta.fields, r.data, file.name) });
+  } else if (['xlsx','xls'].includes(ext)) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const wb = XLSX.read(e.target.result, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      const cols = Object.keys(rows[0] || {});
+      setupConfig(cols, rows, file.name);
+    };
+    reader.readAsArrayBuffer(file);
+  } else {
+    alert('Bitte CSV oder Excel-Datei (.csv, .xlsx, .xls) hochladen.');
+  }
+}
+
+function setupConfig(cols, data, filename) {
+  parsedData = data;
+  document.getElementById('fileInfoBar').innerHTML = `📄 <strong>${filename}</strong> · ${data.length} Zeilen gefunden`;
+  ['colName','colWebsite','colAddress','colId'].forEach(id => {
+    const sel = document.getElementById(id);
+    sel.innerHTML = '<option value="">– nicht zugeordnet –</option>' + cols.map(c => `<option value="${c}">${c}</option>`).join('');
+  });
+  const guess = hints => cols.find(c => hints.some(h => c.toLowerCase().includes(h))) || '';
+  const sv = (id, v) => { if (v) document.getElementById(id).value = v; };
+  sv('colName',    guess(['accountname','name','firma','kunde','account','company']));
+  sv('colWebsite', guess(['website','web','url','homepage','internet']));
+  sv('colAddress', guess(['straße','strasse','adresse','address','plz','ort','city']));
+  sv('colId',      guess(['id','nummer','number','kundennummer','account id']));
+  document.getElementById('uploadCard').style.display = 'none';
+  document.getElementById('configCard').style.display = 'block';
+}
+
+async function startAnalysis() {
+  const key = document.getElementById('apiKey').value.trim();
+  if (!key) { alert('Bitte zuerst deinen Anthropic API-Key eingeben.'); return; }
+  // Server-Check
+  try {
+    const test = await fetch('http://localhost:7723/fetch?url=https://example.com', { signal: AbortSignal.timeout(3000) });
+    await test.json();
+  } catch(e) {
+    alert('⚠️ Lokaler Server nicht erreichbar!\n\nBitte zuerst in der Eingabeaufforderung starten:\n\n  python somfy_server.py\n\nDann hier nochmal klicken.');
+    return;
+  }
+  const nameCol = document.getElementById('colName').value;
+  const webCol  = document.getElementById('colWebsite').value;
+  if (!nameCol || !webCol) { alert('Bitte mindestens Kundenname und Website zuordnen.'); return; }
+  const addrCol = document.getElementById('colAddress').value;
+  const idCol   = document.getElementById('colId').value;
+
+  const customers = parsedData.map(row => ({
+    name:    row[nameCol]  || '',
+    website: row[webCol]   || '',
+    address: addrCol ? (row[addrCol] || '') : '',
+    id:      idCol   ? (row[idCol]   || '') : ''
+  })).filter(c => c.name && c.website);
+
+  stopped = false;
+  allResults = [];
+  document.getElementById('configCard').style.display = 'none';
+  document.getElementById('progressSection').style.display = 'block';
+  const total = customers.length;
+
+  for (let i = 0; i < customers.length; i++) {
+    if (stopped) break;
+    const c = customers[i];
+    document.getElementById('progressLabel').textContent = `Analysiere: ${c.name}`;
+    document.getElementById('progressCount').textContent = `${i} / ${total}`;
+    document.getElementById('progressFill').style.width = Math.round((i / total) * 100) + '%';
+
+    const ph = document.createElement('div');
+    ph.className = 'result-card processing';
+    ph.id = `ph-${i}`;
+    ph.innerHTML = `<div class="result-top"><div><div class="result-name"><span class="spinner"></span>${c.name}</div><div class="result-url">${c.website}</div></div><span class="badge badge-loading">Analysiere…</span></div>`;
+    document.getElementById('liveResults').appendChild(ph);
+    ph.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    const result = await analyzeCustomer(c, key);
+    allResults.push(result);
+    const el = document.getElementById(`ph-${i}`);
+    if (el) el.replaceWith(buildCard(result));
+    document.getElementById('progressCount').textContent = `${i + 1} / ${total}`;
+    document.getElementById('progressFill').style.width = Math.round(((i + 1) / total) * 100) + '%';
+    if (i < customers.length - 1 && !stopped) {
+      document.getElementById('progressLabel').textContent = `Warte kurz vor nächstem Kunden…`;
+      await new Promise(r => setTimeout(r, 4000));
+    }
+  }
+
+  document.getElementById('progressSection').style.display = 'none';
+  showResults();
+}
+
+function stopAnalysis() { stopped = true; }
+
+async function fetchWebsiteText(url) {
+  let targetUrl = url.trim();
+  if (!/^https?:\/\//i.test(targetUrl)) targetUrl = 'https://' + targetUrl;
+  try {
+    const r = await fetch(`http://localhost:7723/fetch?url=${encodeURIComponent(targetUrl)}`, {
+      signal: AbortSignal.timeout(12000)
+    });
+    const j = await r.json();
+    if (j.ok && j.text && j.text.length > 100) return j.text;
+    return null;
+  } catch(e) {
+    console.warn('Lokaler Server nicht erreichbar:', e.message);
+    return null;
+  }
+}
+
+async function analyzeCustomer(c, apiKey) {
+  let websiteText = null;
+  try {
+    websiteText = await fetchWebsiteText(c.website);
+  } catch(e) {}
+
+  const websiteSection = websiteText
+    ? `\nWebsite-Inhalt:\n"""\n${websiteText}\n"""`
+    : `\nWebsite nicht erreichbar.`;
+
+  const prompt = `Du bist Somfy-Vertriebs-Analyst. Analysiere diesen Handwerkskunden.
+
+Kunde: ${c.name}
+URL: ${c.website}
+PLZ/Ort: ${c.address || '-'}
+${websiteSection}
+
+WICHTIGE REGELN:
+- "lieferanten": Liste ALLER Marken/Hersteller/Partner die du im Website-Text findest (egal welche Branche). Nur was wirklich im Text steht – nichts erfinden.
+- "somfy_vorhanden": true nur wenn "Somfy" explizit im Website-Text vorkommt.
+- "konkurrenten": Nur Antriebs-/Sonnenschutzhersteller aus dem Website-Text (z.B. Becker, Elero, Warema, Rademacher, Gira, Lux-Z, Selve, Griesser, Weinor, markilux). Nur was im Text steht – NICHT raten.
+- Wenn Website nicht erreichbar: lieferanten und konkurrenten = leere Arrays.
+- "potenzial" Hoch: Rollladen/Sonnenschutz-Betrieb oder bereits Somfy-Wettbewerber vorhanden. Mittel: verwandte Branche (Schreiner, Elektriker, Metallbau). Gering: branchenfremde Firmen.
+
+Antworte NUR mit JSON, keine Backticks:
+{"mitarbeiter":"1-5|5-20|20-50|50+|unbekannt","branche":"Rollladen & Sonnenschutz|Schreiner|Elektriker|SHK|Metallbau|Bau|Raumausstatter|Sonstiges","lieferanten":[],"somfy_vorhanden":false,"konkurrenten":[],"potenzial":"Hoch|Mittel|Gering","potenzial_begruendung":"1-2 Sätze","empfehlung":"Konkreter nächster Schritt"}`;
+
+  try {
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5',
+        max_tokens: 600,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+    const data = await resp.json();
+    if (data.error) return { ...c, error: data.error.message, potenzial: 'Gering' };
+    const textBlock = (data.content || []).find(b => b.type === 'text');
+    if (textBlock) {
+      const raw = textBlock.text.replace(/```json|```/g, '').trim();
+      const s = raw.indexOf('{'), e = raw.lastIndexOf('}');
+      if (s >= 0 && e >= 0) {
+        const parsed = JSON.parse(raw.slice(s, e + 1));
+        return { ...c, ...parsed, error: null, website_gelesen: !!websiteText };
+      }
+    }
+    return { ...c, error: 'JSON konnte nicht geparst werden', potenzial: 'Gering' };
+  } catch (err) {
+    return { ...c, error: err.message, potenzial: 'Gering' };
+  }
+}
+
+function buildCard(r) {
+  const bc = r.potenzial === 'Hoch' ? 'badge-hoch' : r.potenzial === 'Mittel' ? 'badge-mittel' : 'badge-gering';
+  const liefStr = r.lieferanten?.length ? r.lieferanten.join(', ') : '—';
+  const konkStr = r.konkurrenten?.length ? r.konkurrenten.join(', ') : '—';
+  const div = document.createElement('div');
+  div.className = 'result-card';
+  div.dataset.potenzial = r.potenzial || 'Gering';
+  div.innerHTML = `
+    <div class="result-top">
+      <div>
+        <div class="result-name">${r.name}${r.id ? ` <span style="font-size:12px;font-weight:400;color:#888">#${r.id}</span>` : ''}</div>
+        <div class="result-url">🌐 ${r.website} ${r.website_gelesen ? '<span style="font-size:11px;background:#EAF3DE;color:#27500A;padding:1px 6px;border-radius:4px;margin-left:4px;">✓ Website gelesen</span>' : '<span style="font-size:11px;background:#FAEEDA;color:#633806;padding:1px 6px;border-radius:4px;margin-left:4px;">Schätzung</span>'}</div>
+      </div>
+      <span class="badge ${bc}">${r.potenzial || '—'}</span>
+    </div>
+    ${r.error ? `<div class="error-note">⚠ Fehler: ${r.error}</div>` : `
+    <div class="detail-grid">
+      <div class="detail-row"><span class="dkey">👥 Mitarbeiter</span><span class="dval">${r.mitarbeiter || '—'}</span></div>
+      <div class="detail-row"><span class="dkey">🔧 Branche</span><span class="dval">${r.branche || '—'}</span></div>
+      <div class="detail-row"><span class="dkey">📦 Lieferanten</span><span class="dval">${liefStr}</span></div>
+      <div class="detail-row"><span class="dkey">⚡ Wettbewerber</span><span class="dval">${konkStr}</span></div>
+      ${r.somfy_vorhanden ? `<div class="detail-row"><span class="dkey"></span><span class="dval"><span class="somfy-tag">✓ Somfy bereits präsent</span></span></div>` : ''}
+    </div>
+    <div class="result-summary">
+      <strong>Bewertung:</strong> ${r.potenzial_begruendung || '—'}<br>
+      <strong>Empfehlung:</strong> ${r.empfehlung || '—'}
+    </div>`}
+  `;
+  return div;
+}
+
+function showResults() {
+  document.getElementById('resultsSection').style.display = 'block';
+  const h = allResults.filter(r => r.potenzial === 'Hoch').length;
+  const m = allResults.filter(r => r.potenzial === 'Mittel').length;
+  const g = allResults.filter(r => r.potenzial === 'Gering').length;
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat"><div class="lbl">Analysiert</div><div class="val">${allResults.length}</div></div>
+    <div class="stat"><div class="lbl" style="color:var(--green-text)">🟢 Hoch</div><div class="val" style="color:var(--green-text)">${h}</div></div>
+    <div class="stat"><div class="lbl" style="color:var(--amber-text)">🟡 Mittel</div><div class="val" style="color:var(--amber-text)">${m}</div></div>
+    <div class="stat"><div class="lbl" style="color:var(--red-text)">🔴 Gering</div><div class="val" style="color:var(--red-text)">${g}</div></div>
+  `;
+  renderList();
+}
+
+function renderList() {
+  const list = document.getElementById('resultsList');
+  list.innerHTML = '';
+  const filtered = currentFilter === 'all' ? allResults : allResults.filter(r => r.potenzial === currentFilter);
+  if (!filtered.length) { list.innerHTML = '<div class="empty">Keine Ergebnisse für diesen Filter.</div>'; return; }
+  filtered.forEach(r => list.appendChild(buildCard(r)));
+}
+
+function setFilter(val, btn) {
+  currentFilter = val;
+  document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderList();
+}
+
+function exportCSV() {
+  const rows = [['Kundennummer','Name','Website','Adresse','Potenzial','Branche','Mitarbeiter','Lieferanten','Wettbewerber','Somfy vorhanden','Bewertung','Empfehlung']];
+  allResults.forEach(r => rows.push([
+    r.id||'', r.name, r.website, r.address||'',
+    r.potenzial||'', r.branche||'', r.mitarbeiter||'',
+    (r.lieferanten||[]).join('; '),
+    (r.konkurrenten||[]).join('; '),
+    r.somfy_vorhanden ? 'Ja' : 'Nein',
+    r.potenzial_begruendung||'', r.empfehlung||''
+  ]));
+  const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'somfy_kundenpotenzial_' + new Date().toISOString().slice(0,10) + '.csv';
+  a.click();
+}
+
+function resetAll() {
+  parsedData = []; allResults = []; stopped = false;
+  document.getElementById('uploadCard').style.display = 'block';
+  document.getElementById('configCard').style.display = 'none';
+  document.getElementById('progressSection').style.display = 'none';
+  document.getElementById('resultsSection').style.display = 'none';
+  document.getElementById('liveResults').innerHTML = '';
+  document.getElementById('fileInput').value = '';
+}
+</script>
+</body>
+</html>
