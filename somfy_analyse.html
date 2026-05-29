@@ -311,15 +311,15 @@ async function startAnalysis() {
 
 function stopAnalysis() { stopped = true; }
 
-async function fetchWebsiteText(url) {
+async function fetchWebsite(url) {
   let targetUrl = url.trim();
   if (!/^https?:\/\//i.test(targetUrl)) targetUrl = 'https://' + targetUrl;
   try {
     const r = await fetch(`http://localhost:7723/fetch?url=${encodeURIComponent(targetUrl)}`, {
-      signal: AbortSignal.timeout(12000)
+      signal: AbortSignal.timeout(30000)
     });
     const j = await r.json();
-    if (j.ok && j.text && j.text.length > 100) return j.text;
+    if (j.ok && j.text && j.text.length > 100) return j;
     return null;
   } catch(e) {
     console.warn('Lokaler Server nicht erreichbar:', e.message);
@@ -328,16 +328,18 @@ async function fetchWebsiteText(url) {
 }
 
 async function analyzeCustomer(c, apiKey) {
-  let websiteText = null;
-  try {
-    websiteText = await fetchWebsiteText(c.website);
-  } catch(e) {}
+  let siteData = null;
+  try { siteData = await fetchWebsite(c.website); } catch(e) {}
+
+  const pagesRead   = siteData?.pages_read  || [];
+  const websiteText = siteData?.text        || null;
+  const screenshotB64 = siteData?.screenshot_b64 || null;
 
   const websiteSection = websiteText
-    ? `\nWebsite-Inhalt:\n"""\n${websiteText}\n"""`
+    ? `\nWebsite-Inhalt (${pagesRead.length} Seite(n) gelesen: ${pagesRead.map(u => new URL(u).pathname || '/').join(', ')}):\n"""\n${websiteText}\n"""`
     : `\nWebsite nicht erreichbar.`;
 
-  const prompt = `Du bist Somfy-Vertriebs-Analyst. Analysiere diesen Handwerkskunden.
+  const promptText = `Du bist Somfy-Vertriebs-Analyst. Analysiere diesen Handwerkskunden.
 
 Kunde: ${c.name}
 URL: ${c.website}
@@ -345,14 +347,22 @@ PLZ/Ort: ${c.address || '-'}
 ${websiteSection}
 
 WICHTIGE REGELN:
-- "lieferanten": Liste ALLER Marken/Hersteller/Partner die du im Website-Text findest (egal welche Branche). Nur was wirklich im Text steht – nichts erfinden.
-- "somfy_vorhanden": true nur wenn "Somfy" explizit im Website-Text vorkommt.
-- "konkurrenten": Nur Antriebs-/Sonnenschutzhersteller aus dem Website-Text (z.B. Becker, Elero, Warema, Rademacher, Gira, Lux-Z, Selve, Griesser, Weinor, markilux). Nur was im Text steht – NICHT raten.
+- "lieferanten": Liste ALLER Marken/Hersteller/Partner die du im Website-Text oder Bild findest (egal welche Branche). Nur was wirklich belegt ist – nichts erfinden.
+- "somfy_vorhanden": true nur wenn "Somfy" explizit im Inhalt vorkommt.
+- "konkurrenten": Nur Antriebs-/Sonnenschutzhersteller (z.B. Becker, Elero, Warema, Rademacher, Gira, Lux-Z, Selve, Griesser, Weinor, markilux). Nur was belegt ist – NICHT raten.
 - Wenn Website nicht erreichbar: lieferanten und konkurrenten = leere Arrays.
 - "potenzial" Hoch: Rollladen/Sonnenschutz-Betrieb oder bereits Somfy-Wettbewerber vorhanden. Mittel: verwandte Branche (Schreiner, Elektriker, Metallbau). Gering: branchenfremde Firmen.
 
 Antworte NUR mit JSON, keine Backticks:
 {"mitarbeiter":"1-5|5-20|20-50|50+|unbekannt","branche":"Rollladen & Sonnenschutz|Schreiner|Elektriker|SHK|Metallbau|Bau|Raumausstatter|Sonstiges","lieferanten":[],"somfy_vorhanden":false,"konkurrenten":[],"potenzial":"Hoch|Mittel|Gering","potenzial_begruendung":"1-2 Sätze","empfehlung":"Konkreter nächster Schritt"}`;
+
+  // Nachrichteninhalt: optional Screenshot als Bild-Block
+  const msgContent = screenshotB64
+    ? [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: screenshotB64 } },
+        { type: 'text', text: promptText }
+      ]
+    : promptText;
 
   try {
     const resp = await fetch('https://api.anthropic.com/v1/messages', {
@@ -366,7 +376,7 @@ Antworte NUR mit JSON, keine Backticks:
       body: JSON.stringify({
         model: 'claude-haiku-4-5',
         max_tokens: 600,
-        messages: [{ role: 'user', content: prompt }]
+        messages: [{ role: 'user', content: msgContent }]
       })
     });
     const data = await resp.json();
@@ -377,7 +387,7 @@ Antworte NUR mit JSON, keine Backticks:
       const s = raw.indexOf('{'), e = raw.lastIndexOf('}');
       if (s >= 0 && e >= 0) {
         const parsed = JSON.parse(raw.slice(s, e + 1));
-        return { ...c, ...parsed, error: null, website_gelesen: !!websiteText };
+        return { ...c, ...parsed, error: null, website_gelesen: !!websiteText, pages_read: pagesRead, screenshot_used: !!screenshotB64 };
       }
     }
     return { ...c, error: 'JSON konnte nicht geparst werden', potenzial: 'Gering' };
@@ -397,7 +407,9 @@ function buildCard(r) {
     <div class="result-top">
       <div>
         <div class="result-name">${r.name}${r.id ? ` <span style="font-size:12px;font-weight:400;color:#888">#${r.id}</span>` : ''}</div>
-        <div class="result-url">🌐 ${r.website} ${r.website_gelesen ? '<span style="font-size:11px;background:#EAF3DE;color:#27500A;padding:1px 6px;border-radius:4px;margin-left:4px;">✓ Website gelesen</span>' : '<span style="font-size:11px;background:#FAEEDA;color:#633806;padding:1px 6px;border-radius:4px;margin-left:4px;">Schätzung</span>'}</div>
+        <div class="result-url">🌐 ${r.website} ${r.website_gelesen
+          ? `<span style="font-size:11px;background:#EAF3DE;color:#27500A;padding:1px 6px;border-radius:4px;margin-left:4px;">✓ ${r.pages_read?.length || 1} Seite(n) gelesen${r.screenshot_used ? ' · 📸 Screenshot' : ''}</span>`
+          : '<span style="font-size:11px;background:#FAEEDA;color:#633806;padding:1px 6px;border-radius:4px;margin-left:4px;">Schätzung</span>'}</div>
       </div>
       <span class="badge ${bc}">${r.potenzial || '—'}</span>
     </div>
